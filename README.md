@@ -4,7 +4,7 @@ AI teammates for BO7 Zombies on Kronos. Up to 7 bots join your squad: they fight
 
 This is a BO7 port of **Call of Duty Black Ops 2 Zombies Plutonium Bots V4.0** by supergamer9787, based on the original *ZM Bots* by RlKk01.
 
-**Version 0.4.0, test version.** Some features are not tested in game yet (see "Not tested yet" below). Please report anything that breaks.
+**Version 0.5.0, test version.** Some features are not tested in game yet (see "Not tested yet" below). Please report anything that breaks.
 
 ## Install
 
@@ -26,7 +26,11 @@ To remove the mod, delete the `kronos\mods\zmbots\` folder.
   The game only shows names and squad colors for 4 players, so bots past the third have no name above their head. They still play normally.
 - They fight zombies with the game's own bot AI.
 - They revive downed players. At most 2 bots go for the same player; the others nearby guard them.
-- 500 health (1000 with Juggernog) and refilled reserve ammo, as in the original.
+- 500 health (1000 with Juggernog) and refilled reserve ammo, as in the original. From round 11, bot health grows 15% per round, as zombie hits do.
+- Tougher than in the original: they take 60% of zombie damage, one hit takes at most 15% of their max health, and lava, gas and other map hazards do 10% damage.
+- A hit that leaves a bot under 35% health gives it 1 s without damage to run. They heal 1.5x faster.
+- A downed bot gets up by itself after 10 s, once per round.
+- They spawn with a level 3 vest, full armor and plates, and a plain VST. Armor takes 80% of each hit.
 - They put armor plates back in when they have plates and took no armor damage for 2 s.
 - If you play a story character (Weaver, Maya, Grey or Carver, or one of the four other story characters), each bot wears another member of that crew. Otherwise bots keep a random operator. Console: `set zb_cmd skin` dresses every bot in your operator and skin.
 - Each bot gets a name from the original list and a personality: slayer, medic, gambler, engineer or allrounder.
@@ -50,11 +54,16 @@ To remove the mod, delete the `kronos\mods\zmbots\` folder.
 With no gun bought yet, a bot keeps 1500 points after a door. They only buy when nobody is down, and only things within 1000 units of themselves (1500 for the box with a Gambler), so a wandering bot shops where it is.
 
 ### Movement
+- They no longer walk into the horde to fight it. From round 12, or earlier when zombies chase them, they run in circles around the horde (training) and shoot it, like a player.
+- Stuck in a corner or boxed in by zombies, they stop sprinting to shoot a gap, then head for open space.
+- They stay standing (the game's bot AI used to crouch them in the horde).
 - They back off when their health is low and zombies are close.
 - They keep their distance from zombies.
+- They only revive when fewer than 3 zombies are around the downed player, and stop buying or grabbing a power-up when zombies get close.
 - They close in around you when your health is low.
 - The last bot standing kites the zombies and only revives when it is safe.
-- A bot surrounded while reviving backs off, then comes back.
+- A bot with 2 or more zombies on it while reviving backs off, then comes back.
+- In follow mode each bot takes its own spot behind you instead of bunching up.
 
 ### Power-ups
 - Bots grab power-ups near them. No Nuke while zombies are alive, no Insta-Kill or Double Points when none is left.
@@ -79,6 +88,7 @@ On mouse and keyboard, use the command wheel (right click + your interact key).
 ## Settings
 
 Settings are the dvars at the top of `scripts/zm_bots_config.gsc`. To change one, edit its default (the second argument) and restart the match.
+The health, damage, retreat, training, revive and debug settings can also be set in the console during a match (`set zb_damage_pct 40`); they apply within 2 s.
 
 | Dvar | Default | What it does |
 |---|---|---|
@@ -95,6 +105,20 @@ Settings are the dvars at the top of `scripts/zm_bots_config.gsc`. To change one
 | `zb_retreat_health` | 75 | Health percent for backing off (30-90) |
 | `zb_keep_distance` | 1 | Keep distance from zombies |
 | `zb_max_health` | 500 | Bot health, doubled with Juggernog (0 = game default) |
+| `zb_health_round` | 15 | +N% bot health per round after round 10 |
+| `zb_damage_pct` | 60 | Bots take N% of zombie damage (100 = normal) |
+| `zb_hit_cap` | 15 | One hit takes at most N% of the bot's max health (0 = off) |
+| `zb_hazard_pct` | 10 | Bots take N% of lava, gas and other hazard damage |
+| `zb_armor_absorb` | 80 | Armor takes N% of each hit (0 = game default: 45/58/65% by vest level) |
+| `zb_spawn_vest` | 3 | Vest level (1-3) bots spawn with, full armor and plates (0 = off) |
+| `zb_spawn_vst` | 1 | 1 = bots spawn with a plain VST (0 = off) |
+| `zb_fast_regen` | 1 | 1 = bots heal 1.5x faster and start healing sooner |
+| `zb_train` | 1 | 1 = run in circles around the horde instead of short back-off steps |
+| `zb_train_round` | 12 | First round for training (earlier when 3+ zombies are close or one chases the bot) |
+| `zb_self_revive` | 10 | A downed bot gets up by itself after N s (0 = off) |
+| `zb_self_revive_round` | 1 | At most N self revives per bot per round |
+| `zb_grace` | 1000 | N ms without damage when a hit leaves the bot under 35% health (0 = off) |
+| `zb_revive_safe` | 3 | No revive while N+ zombies are within 300 of the downed player (0 = always go) |
 | `zb_infinite_ammo` | 1 | Refill bot reserve ammo |
 | `zb_debug` | 0 | 1 = show the yellow "zmbots ..." debug lines and the per-round stats lines |
 | `zb_auto_teleport` | 0 | 1 = a bot far from you for 20 s teleports to you |
@@ -108,6 +132,7 @@ Settings are the dvars at the top of `scripts/zm_bots_config.gsc`. To change one
 - The 2-bot revive limit and guarding.
 - Wander further.
 - Buying guns, Pack-a-Punch and the box.
+- New in 0.5.0: training is tested and works better, but bots still get caught in the horde sometimes. The spawn VST and vest are tested. Not checked one by one in game: the damage cut, hit cap, hazard damage, armor absorb, faster regen, grace, self revive, revive safety, follow spots and the console settings.
 - New in 0.4.0: bots switch to a wonder weapon they got from the box (they used to keep it holstered), and the story crew for the four other story characters (the Weaver crew is tested).
 - New in 0.3.9: fewer path requests while a player is down (suspected FPS drop), two `add` commands no longer take over the same bot, a perk is no longer bought twice, the box is freed when its bot is kicked, and bots skip the box while holding their Pack-a-Punch gun.
 - New in 0.3.8: `set zb_cmd kick` kicks the last bot added.
@@ -117,7 +142,7 @@ Settings are the dvars at the top of `scripts/zm_bots_config.gsc`. To change one
 - Everything new in 0.3: power-ups, Fire Sale, box cooldown, names, the door money guard, last-alive mode and revive abandon.
 
 ## Not ported
-- Immunity to lava and map hazards.
+- Full immunity to lava and map hazards (bots take 10% of that damage instead).
 - The box tier list, knife, grenade and shield use.
 - Grief (BO7 Zombies has no Grief).
 

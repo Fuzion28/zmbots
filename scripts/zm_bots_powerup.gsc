@@ -70,7 +70,7 @@ go()
     }
     self.zb_pu_until = gettime() + 10000;
     self.zb_pu_reset = 0;
-    while ( isdefined( self.zb_pu ) && active( self.zb_pu ) && gettime() < self.zb_pu_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && !any_downed() && self.zb_busy === "powerup" )
+    while ( isdefined( self.zb_pu ) && active( self.zb_pu ) && gettime() < self.zb_pu_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && !any_downed() && self.zb_busy === "powerup" && function_e93520ec766414ac( self.origin, 180 ).size == 0 )
     {
         if ( gettime() >= self.zb_pu_reset )
         {

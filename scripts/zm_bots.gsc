@@ -162,11 +162,31 @@ bot_start()
         }
         if ( self.zb_mode != "follow" )
             continue;
-        if ( distance( self.origin, self.zb_host.origin ) > 350 )
-            self function_75794c5ddff5c061( self.zb_host.origin, 150, "critical" );
+        // not in the original port: each bot has its own spot behind the host, so they spread out instead of bunching up
+        follow_spot();
+        if ( distance( self.origin, self.zb_host.origin ) > 350 || distance( self.origin, self.zb_spot ) > 150 )
+            self function_75794c5ddff5c061( self.zb_spot, 48, "critical" );
         else
             self function_cb0d368fa87a2b78(); // botclearscriptgoal
     }
+}
+
+// zb_spot = 160 units behind the host on an arc, one angle per bot (bot order in level.players), snapped to the navmesh
+// (function_df9f501a2a0cbf4, anglestoforward function_44e25da2d51a2988); the host's position if the snap fails
+follow_spot()
+{
+    self.zb_slot = 0;
+    foreach ( p in level.players )
+    {
+        if ( p == self )
+            break;
+        if ( isdefined( p ) && isbot( p ) )
+            self.zb_slot = self.zb_slot + 1;
+    }
+    level.zb_spot_ang = [ 0, -50, 50, -100, 100, -150, 150 ];
+    self.zb_spot = function_df9f501a2a0cbf4( self.zb_host.origin + function_44e25da2d51a2988( ( 0, self.zb_host.angles[ 1 ] + 180 + level.zb_spot_ang[ self.zb_slot % 7 ], 0 ) ) * 160 );
+    if ( !isdefined( self.zb_spot ) || distance( self.zb_spot, self.zb_host.origin ) > 260 )
+        self.zb_spot = self.zb_host.origin;
 }
 
 // downed = player.var_d0697a2251283e17, what player::function_fd9147715bbe28f3 reads (zm_laststand uses it to find downed players)
@@ -189,7 +209,7 @@ bot_revive()
     if ( downed( self ) || istrue( self.zb_norevive ) || gettime() < ( self.zb_rev_wait ?? 0 ) || gettime() < ( self.zb_rev_cd ?? 0 ) )
         return 0;
     foreach ( p in level.players )
-        if ( p != self && downed( p ) && claimers( p, 0 ) < ( self.zb_pers === "medic" ? 3 : 2 ) && ( !isdefined( self.zb_rev ) || distance( self.origin, p.origin ) < distance( self.origin, self.zb_rev.origin ) ) )
+        if ( p != self && downed( p ) && !rev_unsafe( p ) && claimers( p, 0 ) < ( self.zb_pers === "medic" ? 3 : 2 ) && ( !isdefined( self.zb_rev ) || distance( self.origin, p.origin ) < distance( self.origin, self.zb_rev.origin ) ) )
             self.zb_rev = p;
     // original build 44 (bot_last_alive_mode): the last one up only revives when no zombie is within 900 of it or of the downed player
     if ( isdefined( self.zb_rev ) && ( level.zb_cfg_last_alive ?? 1 ) == 1 && last_alive() && ( function_e93520ec766414ac( self.origin, 900 ).size > 0 || function_e93520ec766414ac( self.zb_rev.origin, 900 ).size > 0 ) )
@@ -200,7 +220,7 @@ bot_revive()
     if ( !isdefined( self.zb_rev ) )
     {
         foreach ( p in level.players )
-            if ( !isdefined( self.zb_guard ) && p != self && downed( p ) && claimers( p, 1 ) < 2 && distance( self.origin, p.origin ) < 1000 )
+            if ( !isdefined( self.zb_guard ) && p != self && downed( p ) && !rev_unsafe( p ) && claimers( p, 1 ) < 2 && distance( self.origin, p.origin ) < 1000 )
                 self.zb_guard = p;
         if ( !isdefined( self.zb_guard ) )
             return 0;
@@ -229,8 +249,8 @@ bot_revive()
     while ( gettime() < self.zb_rev_until && downed( self.zb_rev ) && isalive( self ) && !downed( self ) )
     {
         wait 0.25;
-        // not in the original: surrounded (4+ zombies within 120) -> give up for 4 s, escape, then come back
-        if ( function_e93520ec766414ac( self.origin, 120 ).size >= 4 && downed( self.zb_rev ) )
+        // not in the original: zombies on the bot (2+ within 150) -> give up for 4 s, escape, then come back
+        if ( function_e93520ec766414ac( self.origin, 150 ).size >= 2 && downed( self.zb_rev ) )
         {
             self.zb_rev_wait = gettime() + 4000;
             self.zb_rev = undefined;
@@ -246,6 +266,22 @@ bot_revive()
     else if ( downed( self.zb_rev ) && isalive( self ) && !downed( self ) ) // held 8.5 s, still down
         self.zb_rev_cd = gettime() + 10000;
     self.zb_goal_p = undefined;
+    return 1;
+}
+
+// not in the original: a downed player with zb_revive_safe+ zombies within 300 is left until the others pull the horde away
+// (bots ran into the horde to revive and went down one after another). Re-checked every 0.5 s, also on the way there.
+rev_unsafe( p )
+{
+    if ( ( level.zb_cfg_revive_safe ?? 3 ) <= 0 )
+        return 0;
+    if ( function_e93520ec766414ac( p.origin, 300 ).size < ( level.zb_cfg_revive_safe ?? 3 ) )
+        return 0;
+    if ( gettime() >= ( self.zb_unsafe_say ?? 0 ) )
+    {
+        self.zb_unsafe_say = gettime() + 5000;
+        level.zb_status = "revive waits, zombies on " + p.name + " (" + self.name + ")";
+    }
     return 1;
 }
 

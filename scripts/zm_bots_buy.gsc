@@ -246,7 +246,7 @@ pick_box()
 // can the current buy go on
 go_on()
 {
-    return isalive( self ) && !( [[ level.zb_downed ]]( self ) ) && !someone_down() && self.zb_busy === "buy";
+    return isalive( self ) && !( [[ level.zb_downed ]]( self ) ) && !someone_down() && self.zb_busy === "buy" && function_e93520ec766414ac( self.origin, 180 ).size == 0;
 }
 
 do_buy()
@@ -259,6 +259,8 @@ do_buy()
     while ( go_on() && gettime() < self.zb_until && distance( self.origin, self.zb_tgt ) > 110 )
         wait 0.25;
     self function_cb0d368fa87a2b78(); // botclearscriptgoal (core zm_bots.gsc:146)
+    if ( isalive( self ) && self.zb_busy === "buy" && function_e93520ec766414ac( self.origin, 180 ).size > 0 )
+        return finish( "buy paused: " + self.zb_name + " zombies close" ); // no cooldown: retry once the bot has run clear
     if ( !go_on() )
         return fail( "buy failed: " + self.zb_name + " interrupted" );
     if ( distance( self.origin, self.zb_tgt ) > 110 )

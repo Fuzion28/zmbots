@@ -4,7 +4,7 @@
 
 // Movement & survival module (port of zm_bo2_bots.gsc): retreat/keep distance, protect host, doors, wander, anti-stuck, zb_doors_opened.
 // zb_kills / zb_downs are written by zm_bots_hud.gsc (same sources), so not here to avoid double counting.
-// Priority per tick: retreat/kite > protect low-health host > doors (idle only) > wander > anti-stuck.
+// Priority per tick: retreat/train/kite > protect low-health host > doors (idle only) > wander > anti-stuck.
 // Never moves while someone is downed (core revives). No number locals: all state in self.zb_mv_* fields.
 // Builtins with evidence (dumps: srvbase = SB, zm = ZM):
 // - zombie list function_926af5fe60499e85( "team_two_hundred" )  ZM script_18317bad0c071e03.gsc:1811 (getaiarray)
@@ -40,7 +40,13 @@ think()
             stuck_reset();
             continue;
         }
-        if ( !isdefined( self.zb_mv_host ) || any_downed() )
+        // zombies are never a path target: the engine combat AI otherwise walks the bot into the horde
+        self function_9dfcfc6e680af2db( "dont_path_to_enemy", 1 ); // botsetflag
+        // the engine combat AI crouches to aim, which slows the bot in the horde: keep it standing
+        // getstance function_65c063de25dbce56 SB script_1311c5c284dd1537.gsc:3537; setstance function_f2c5a19a0241c3c9( "stand" ) SB script_18d7039086efdb01.gsc:1624
+        stand();
+        // only the bots the core sends to revive or guard stop moving; the others keep kiting while someone is down
+        if ( !isdefined( self.zb_mv_host ) || helping() )
         {
             stuck_reset();
             continue;
@@ -53,6 +59,12 @@ think()
         wander();
         unstuck();
     }
+}
+
+// the core (zm_bots.gsc bot_revive) set this bot to revive or guard a downed player
+helping()
+{
+    return isdefined( self.zb_rev ) || isdefined( self.zb_guard );
 }
 
 any_downed()
@@ -110,22 +122,31 @@ escape()
     scan();
     if ( self.zb_mv_kind == "last" && self.zb_mv_n900 == 0 )
         return 0;
+    if ( self.zb_mv_kind == "last" && ( level.zb_cfg_train ?? 1 ) == 1 )
+    {
+        if ( isdefined( level.zb_chat ) )
+            self [[ level.zb_chat ]]( "retreat_last", undefined );
+        return train(); // straight flee steps (below) end at the map edge
+    }
     self.zb_busy = "escape";
     level.zb_status = "move escape " + self.zb_mv_kind + " " + self.name;
     if ( isdefined( level.zb_chat ) )
         self [[ level.zb_chat ]]( self.zb_mv_kind == "last" ? "retreat_last" : "retreat_swarm", undefined );
     self.zb_mv_until = gettime() + ( self.zb_mv_kind == "last" ? 30000 : 4000 );
     self.zb_mv_pick = 0;
+    self function_9dfcfc6e680af2db( "force_sprint", 1 );
     while ( gettime() < self.zb_mv_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && self.zb_busy === "escape" )
     {
         if ( gettime() >= self.zb_mv_pick || ( isdefined( self.zb_mv_goal ) && distance( self.origin, self.zb_mv_goal ) < 48 ) )
             if ( flee_pick() )
                 self.zb_mv_pick = gettime() + 1000;
+        stand();
         wait 0.15;
         scan();
         if ( self.zb_mv_kind == "last" && ( self.zb_mv_n900 == 0 || !( self [[ level.zb_last ]]() ) ) )
             break;
     }
+    self function_9dfcfc6e680af2db( "force_sprint", 0 );
     // zb_cmd unstick can free the bot and another module take it: clear only what is still ours
     if ( self.zb_busy === "escape" )
     {
@@ -135,6 +156,13 @@ escape()
     self.zb_mv_goal = undefined;
     self.zb_mv_wgoal = undefined;
     return 1;
+}
+
+// also called from the escape and train loops: they run for up to 90 s without coming back to think()
+stand()
+{
+    if ( self function_65c063de25dbce56() != "stand" )
+        self function_f2c5a19a0241c3c9( "stand" );
 }
 
 hp()
@@ -150,6 +178,8 @@ retreat()
     if ( isdefined( self.zb_busy ) )
         return 0;
     scan();
+    if ( train_ok() )
+        return train();
     if ( self.zb_mv_n350 == 0 )
         return 0;
     if ( ( level.zb_cfg_retreat ?? 1 ) == 1 && hp() <= ( level.zb_cfg_retreat_health ?? 75 ) / 100.0 )
@@ -168,7 +198,8 @@ retreat()
     }
     self.zb_mv_until = gettime() + ( self.zb_mv_kind == "health" ? 20000 : 2500 );
     self.zb_mv_pick = 0;
-    while ( gettime() < self.zb_mv_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && !any_downed() && self.zb_busy === self.zb_mv_own )
+    self function_9dfcfc6e680af2db( "force_sprint", self.zb_mv_kind == "health" ? 1 : 0 );
+    while ( gettime() < self.zb_mv_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && !helping() && self.zb_busy === self.zb_mv_own )
     {
         // re-pick on a timer or at the spot (the original also re-picks when a zombie is ahead; no verified dot product here)
         if ( gettime() >= self.zb_mv_pick || ( isdefined( self.zb_mv_goal ) && distance( self.origin, self.zb_mv_goal ) < 48 ) )
@@ -181,6 +212,7 @@ retreat()
         if ( self.zb_mv_kind == "kite" && self.zb_mv_n430 == 0 )
             break;
     }
+    self function_9dfcfc6e680af2db( "force_sprint", 0 );
     if ( self.zb_busy === self.zb_mv_own )
     {
         self function_cb0d368fa87a2b78(); // botclearscriptgoal
@@ -205,6 +237,352 @@ flee_pick()
     return 1;
 }
 
+// Training (not in the original): orbit the horde like a player. Each pick takes random navmesh points around the bot
+// (function_693614048320ba35( origin, radius, count ) returns vectors, ZM script_4ceb91afc83c5e1.gsc:252) and keeps the one
+// that goes most sideways around the horde centre and a little away from it, with no zombie on it and a short path to it.
+// Stuck (under 40 units in 1 s): turn around, then a stick move away + jump (function_aa816ed702e5243b( world yaw, secs, speed )
+// SB script_18d7039086efdb01.gsc:1223), then any close point. Builtins: vectortoangles function_f20800b12e131138,
+// vectordot function_429a27ff306f2454, vectornormalize function_578d50d999d25ed0, zombies in radius function_e93520ec766414ac
+// SB script_1ce525b1c9956c2b.gsc:752, findpath function_b52ae56993e9cc76 returns vectors SB script_734ea6311b19a424.gsc:1424.
+train_ok()
+{
+    if ( ( level.zb_cfg_train ?? 1 ) == 0 || ( level.zb_cfg_keep_distance ?? 1 ) == 0 || self.zb_mode == "stay" || gettime() < ( self.zb_mv_kitecd ?? 0 ) )
+        return 0;
+    if ( function_e93520ec766414ac( self.origin, 250 ).size > 0 ) // a zombie this close always comes first
+        return 1;
+    if ( self.zb_mv_n600 >= 3 )
+        return 1;
+    if ( self.zb_mv_n900 == 0 )
+        return 0;
+    if ( ( level.round_number ?? 0 ) >= ( level.zb_cfg_train_round ?? 12 ) )
+        return 1;
+    foreach ( z in function_e93520ec766414ac( self.origin, 900 ) )
+        if ( isalive( z ) && z.enemy === self ) // ZM script_18bb3fe62d9b28f2.gsc:212
+            return 1;
+    return 0;
+}
+
+train()
+{
+    self.zb_busy = "train";
+    level.zb_status = "move train " + self.name;
+    self.zb_tr_until = gettime() + 90000;
+    self.zb_tr_quiet = gettime();
+    self.zb_tr_spr = 0;
+    self.zb_tr_dir = function_de284a0228a3400e( 2 ) == 0 ? 1 : -1;
+    self.zb_tr_pick = 0;
+    self.zb_tr_goal = undefined;
+    self.zb_tr_stage = 0;
+    self.zb_tr_crumb1 = undefined;
+    self.zb_tr_crumb2 = undefined;
+    self.zb_tr_prog = self.origin;
+    self.zb_tr_progt = gettime();
+    self.zb_tr_prog3 = self.origin;
+    self.zb_tr_progt3 = gettime();
+    while ( gettime() < self.zb_tr_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && !helping() && self.zb_busy === "train" )
+    {
+        horde();
+        if ( self.zb_tr_hn > 0 )
+            self.zb_tr_quiet = gettime();
+        if ( gettime() - self.zb_tr_quiet > 3000 )
+        {
+            self.zb_tr_why = "no zombie";
+            break;
+        }
+        if ( gettime() >= self.zb_tr_pick || !isdefined( self.zb_tr_goal ) || distance( self.origin, self.zb_tr_goal ) < 90 || ( gettime() >= self.zb_tr_pick - 400 && ahead_blocked() ) || ( self.zb_tr_near < 130 && gettime() >= self.zb_tr_pick - 350 ) )
+            orbit_pick();
+        if ( gettime() - self.zb_tr_progt >= 1000 )
+        {
+            if ( distance( self.origin, self.zb_tr_prog ) < 40 )
+                train_unstick();
+            else
+            {
+                self.zb_tr_stage = 0;
+                // breadcrumbs: where the bot was 1-2 s ago while running freely (known reachable, known open)
+                self.zb_tr_crumb2 = self.zb_tr_crumb1;
+                self.zb_tr_crumb1 = self.zb_tr_prog;
+            }
+            self.zb_tr_prog = self.origin;
+            self.zb_tr_progt = gettime();
+            // back and forth in one spot (a corner) also passes the 1 s check: straight to the open-space pick
+            if ( gettime() - self.zb_tr_progt3 >= 3000 )
+            {
+                if ( distance( self.origin, self.zb_tr_prog3 ) < 150 && self.zb_tr_stage < 3 )
+                {
+                    self.zb_tr_stage = 3;
+                    train_unstick();
+                }
+                self.zb_tr_prog3 = self.origin;
+                self.zb_tr_progt3 = gettime();
+            }
+            if ( self.zb_tr_stage >= 5 )
+            {
+                self.zb_tr_why = "stuck";
+                self.zb_tr_stuckend = 1;
+                break;
+            }
+        }
+        train_sprint();
+        stand();
+        wait 0.15;
+    }
+    self function_9dfcfc6e680af2db( "force_sprint", 0 );
+    level.zb_status = "move train end (" + ( self.zb_tr_why ?? "time/down" ) + ") " + self.name;
+    self.zb_tr_why = undefined;
+    if ( self.zb_busy === "train" )
+    {
+        self function_cb0d368fa87a2b78(); // botclearscriptgoal
+        self.zb_busy = undefined;
+    }
+    self.zb_mv_wgoal = undefined;
+    // after "stuck", 2.5 s of the plain flee/unstuck code before training again, so it does not restart in the same corner
+    self.zb_mv_kitecd = gettime() + ( self.zb_tr_stuckend === 1 ? 2500 : 600 );
+    self.zb_tr_stuckend = undefined;
+    return 1;
+}
+
+// zb_tr_aw = away vector (closest zombies weigh most), zombie count and closest zombie within 900
+horde()
+{
+    self.zb_tr_hn = 0;
+    self.zb_tr_near = 9999;
+    self.zb_tr_aw = ( 0, 0, 0 );
+    foreach ( z in function_e93520ec766414ac( self.origin, 900 ) )
+    {
+        if ( !isalive( z ) )
+            continue;
+        self.zb_tr_zd = ( self.origin[ 0 ] - z.origin[ 0 ], self.origin[ 1 ] - z.origin[ 1 ], 0 );
+        if ( length( self.zb_tr_zd ) > 1 )
+            self.zb_tr_aw = self.zb_tr_aw + function_578d50d999d25ed0( self.zb_tr_zd ) * ( 300 / max( length( self.zb_tr_zd ), 60 ) );
+        self.zb_tr_hn = self.zb_tr_hn + 1;
+        if ( distance( self.origin, z.origin ) < self.zb_tr_near )
+            self.zb_tr_near = distance( self.origin, z.origin );
+    }
+}
+
+// running direction: sideways around the zombies, pushed away from them (closest weigh most) when close or health is low
+orbit_want()
+{
+    self.zb_tr_away = self.zb_tr_aw;
+    if ( length( self.zb_tr_away ) < 1 )
+        self.zb_tr_away = function_44e25da2d51a2988( ( 0, function_de284a0228a3400e( 360 ), 0 ) );
+    self.zb_tr_away = function_578d50d999d25ed0( self.zb_tr_away );
+    // the closer the nearest zombie, the more the run turns straight away from the horde
+    self.zb_tr_w = 0.35;
+    if ( self.zb_tr_near < 400 )
+        self.zb_tr_w = 0.7;
+    if ( self.zb_tr_near < 250 )
+        self.zb_tr_w = 1.4;
+    if ( self.zb_tr_near < 150 )
+        self.zb_tr_w = 2.0;
+    if ( hp() <= ( level.zb_cfg_retreat_health ?? 75 ) / 100.0 && self.zb_tr_w < 1.6 )
+        self.zb_tr_w = 1.6;
+    self.zb_tr_want = function_578d50d999d25ed0( ( 0 - self.zb_tr_away[ 1 ], self.zb_tr_away[ 0 ], 0 ) * self.zb_tr_dir * 0.85 + self.zb_tr_away * self.zb_tr_w );
+}
+
+// new goal; other direction if nothing fits, then a plain flee step
+orbit_pick()
+{
+    self.zb_tr_pick = gettime() + 900;
+    self.zb_tr_prevd = ( 0, 0, 0 );
+    if ( isdefined( self.zb_tr_goal ) && distance( self.zb_tr_goal, self.origin ) > 1 )
+        self.zb_tr_prevd = function_578d50d999d25ed0( ( self.zb_tr_goal[ 0 ] - self.origin[ 0 ], self.zb_tr_goal[ 1 ] - self.origin[ 1 ], 0 ) );
+    open_dir();
+    orbit_want();
+    if ( orbit_try( 420, 0.5 ) )
+        return;
+    self.zb_tr_dir = self.zb_tr_dir * -1;
+    orbit_want();
+    if ( orbit_try( 420, -999 ) ) // cornered: best point there is, rather than the straight flee below (it runs into walls)
+        return;
+    scan();
+    self.zb_mv_kind = "kite";
+    if ( flee_pick() )
+        self.zb_tr_goal = self.zb_mv_goal;
+}
+
+// best of 16 navmesh points within r scoring above minscore: direction match x3, -2 per zombie within 160, -1 per zombie
+// within 300, -1 near another bot's goal, -0.9 per wall side (wall_n), -1.5 if no room past the point (map edge).
+// Only points 180+ away on the same floor; the path must exist and be under 1.6x the straight distance.
+orbit_try( r, minscore )
+{
+    self.zb_tr_best = undefined;
+    self.zb_tr_bests = minscore;
+    self.zb_tr_pts = function_693614048320ba35( self.origin, r, 16 );
+    if ( !isdefined( self.zb_tr_pts ) )
+        return 0;
+    foreach ( p in self.zb_tr_pts )
+    {
+        if ( !isdefined( p ) )
+            continue;
+        self.zb_tr_dz = p[ 2 ] - self.origin[ 2 ];
+        self.zb_tr_flat = ( p[ 0 ] - self.origin[ 0 ], p[ 1 ] - self.origin[ 1 ], 0 );
+        if ( self.zb_tr_dz > 64 || self.zb_tr_dz < -64 || length( self.zb_tr_flat ) < 180 )
+            continue;
+        self.zb_tr_s = function_429a27ff306f2454( function_578d50d999d25ed0( self.zb_tr_flat ), self.zb_tr_want ) * 3 - 2 * function_e93520ec766414ac( p, 160 ).size - function_e93520ec766414ac( p, 300 ).size + function_429a27ff306f2454( function_578d50d999d25ed0( self.zb_tr_flat ), self.zb_tr_prevd ) + function_429a27ff306f2454( function_578d50d999d25ed0( self.zb_tr_flat ), self.zb_tr_open ) * self.zb_tr_openw;
+        foreach ( o in level.players )
+            if ( isdefined( o ) && o != self && isdefined( o.zb_tr_goal ) && distance( o.zb_tr_goal, p ) < 150 )
+                self.zb_tr_s = self.zb_tr_s - 1;
+        if ( self.zb_tr_s <= self.zb_tr_bests )
+            continue;
+        self.zb_tr_s = self.zb_tr_s - 0.9 * wall_n( p ) - 1.5 * dead_end( p );
+        if ( self.zb_tr_s <= self.zb_tr_bests )
+            continue;
+        self.zb_tr_path = self function_b52ae56993e9cc76( self.origin, p );
+        if ( !isdefined( self.zb_tr_path ) || self.zb_tr_path.size == 0 )
+            continue;
+        self.zb_tr_len = 0;
+        self.zb_tr_prev = self.origin;
+        foreach ( q in self.zb_tr_path )
+        {
+            self.zb_tr_len = self.zb_tr_len + distance( self.zb_tr_prev, q );
+            self.zb_tr_prev = q;
+        }
+        if ( self.zb_tr_len > distance( self.origin, p ) * 1.6 + 64 )
+            continue;
+        self.zb_tr_best = p;
+        self.zb_tr_bests = self.zb_tr_s;
+    }
+    if ( !isdefined( self.zb_tr_best ) )
+        return 0;
+    self.zb_tr_goal = self.zb_tr_best;
+    self function_75794c5ddff5c061( self.zb_tr_goal, 32, "critical" ); // botsetscriptgoal
+    return 1;
+}
+
+// 1: turn around; 2: stick move away from the horde + jump; 3+: any point within 200
+train_unstick()
+{
+    self.zb_tr_stage = self.zb_tr_stage + 1;
+    level.zb_status = "move train stuck " + self.zb_tr_stage + " " + self.name;
+    if ( self.zb_tr_stage == 1 )
+    {
+        self.zb_tr_dir = self.zb_tr_dir * -1;
+        orbit_pick();
+        return;
+    }
+    if ( self.zb_tr_stage == 2 )
+    {
+        orbit_want();
+        self function_aa816ed702e5243b( function_f20800b12e131138( self.zb_tr_away )[ 1 ], 0.6, 1 );
+        self function_aba9ac6f872dc502( "jump", 0.2 );
+        self.zb_tr_pick = gettime() + 700; // let the stick move play before a new goal
+        return;
+    }
+    // 3: run back the way it came, if that spot is free of zombies (the way in is the way out of a corner)
+    if ( self.zb_tr_stage == 3 && isdefined( self.zb_tr_crumb2 ) && distance( self.zb_tr_crumb2, self.origin ) > 80 && function_e93520ec766414ac( self.zb_tr_crumb2, 140 ).size == 0 )
+    {
+        self.zb_tr_goal = self.zb_tr_crumb2;
+        self.zb_tr_crumb2 = undefined;
+        self function_75794c5ddff5c061( self.zb_tr_goal, 32, "critical" );
+        self.zb_tr_pick = gettime() + 1200;
+        return;
+    }
+    // the most open close point, toward the middle of the walkable area
+    open_dir();
+    self.zb_tr_best = undefined;
+    self.zb_tr_bests = -999;
+    self.zb_tr_pts = function_693614048320ba35( self.origin, 300, 8 );
+    if ( isdefined( self.zb_tr_pts ) )
+        foreach ( p in self.zb_tr_pts )
+        {
+            if ( !isdefined( p ) || distance( p, self.origin ) < 100 )
+                continue;
+            self.zb_tr_s = 0 - wall_n( p ) - dead_end( p ) - 2 * function_e93520ec766414ac( p, 160 ).size + 2 * function_429a27ff306f2454( function_578d50d999d25ed0( ( p[ 0 ] - self.origin[ 0 ], p[ 1 ] - self.origin[ 1 ], 0 ) ), self.zb_tr_open );
+            if ( self.zb_tr_s <= self.zb_tr_bests )
+                continue;
+            self.zb_tr_path = self function_b52ae56993e9cc76( self.origin, p ); // unreachable points kept the bot in place
+            if ( isdefined( self.zb_tr_path ) && self.zb_tr_path.size > 0 )
+            {
+                self.zb_tr_best = p;
+                self.zb_tr_bests = self.zb_tr_s;
+            }
+        }
+    if ( isdefined( self.zb_tr_best ) )
+    {
+        self.zb_tr_goal = self.zb_tr_best;
+        self function_75794c5ddff5c061( self.zb_tr_goal, 32, "critical" );
+        self.zb_tr_pick = gettime() + 900;
+    }
+}
+
+// zb_tr_open = flat direction to the middle of the walkable area within 900 (mean of random navmesh points on this floor),
+// zero when the bot is already there. zb_tr_openw = its weight in orbit picks: 0 in the open, up to 2 with walls on all sides.
+open_dir()
+{
+    self.zb_tr_open = ( 0, 0, 0 );
+    self.zb_tr_openw = 0.5 * wall_n( self.origin );
+    self.zb_tr_osum = ( 0, 0, 0 );
+    self.zb_tr_on = 0;
+    self.zb_tr_opts = function_693614048320ba35( self.origin, 900, 12 );
+    if ( !isdefined( self.zb_tr_opts ) )
+        return;
+    foreach ( q in self.zb_tr_opts )
+        if ( isdefined( q ) && q[ 2 ] - self.origin[ 2 ] < 100 && self.origin[ 2 ] - q[ 2 ] < 100 )
+        {
+            self.zb_tr_osum = self.zb_tr_osum + q;
+            self.zb_tr_on = self.zb_tr_on + 1;
+        }
+    if ( self.zb_tr_on == 0 )
+        return;
+    self.zb_tr_ov = self.zb_tr_osum / self.zb_tr_on - self.origin;
+    self.zb_tr_ov = ( self.zb_tr_ov[ 0 ], self.zb_tr_ov[ 1 ], 0 );
+    if ( length( self.zb_tr_ov ) > 60 )
+        self.zb_tr_open = function_578d50d999d25ed0( self.zb_tr_ov );
+}
+
+// 1 if the navmesh stops within 220 past p in the running direction: running there ends at the map edge
+dead_end( p )
+{
+    self.zb_tr_dask = p + function_578d50d999d25ed0( ( p[ 0 ] - self.origin[ 0 ], p[ 1 ] - self.origin[ 1 ], 0 ) ) * 220;
+    self.zb_tr_dp = function_df9f501a2a0cbf4( self.zb_tr_dask );
+    if ( !isdefined( self.zb_tr_dp ) || distance( ( self.zb_tr_dp[ 0 ], self.zb_tr_dp[ 1 ], 0 ), ( self.zb_tr_dask[ 0 ], self.zb_tr_dask[ 1 ], 0 ) ) > 60 || self.zb_tr_dp[ 2 ] - p[ 2 ] > 64 || p[ 2 ] - self.zb_tr_dp[ 2 ] > 64 )
+        return 1;
+    return 0;
+}
+
+// 0-4: sides of p where the navmesh stops within 110 (the snap lands elsewhere or on another floor)
+wall_n( p )
+{
+    self.zb_tr_wn = 0;
+    foreach ( a in [ 0, 90, 180, 270 ] )
+    {
+        self.zb_tr_wask = p + function_44e25da2d51a2988( ( 0, a, 0 ) ) * 110;
+        self.zb_tr_wp = function_df9f501a2a0cbf4( self.zb_tr_wask );
+        if ( !isdefined( self.zb_tr_wp ) || distance( ( self.zb_tr_wp[ 0 ], self.zb_tr_wp[ 1 ], 0 ), ( self.zb_tr_wask[ 0 ], self.zb_tr_wask[ 1 ], 0 ) ) > 40 || self.zb_tr_wp[ 2 ] - p[ 2 ] > 48 || p[ 2 ] - self.zb_tr_wp[ 2 ] > 48 )
+            self.zb_tr_wn = self.zb_tr_wn + 1;
+    }
+    return self.zb_tr_wn;
+}
+
+// zombie near the next goal, or a close zombie roughly in the running direction
+ahead_blocked()
+{
+    if ( !isdefined( self.zb_tr_goal ) )
+        return 1;
+    if ( function_e93520ec766414ac( self.zb_tr_goal, 120 ).size > 0 )
+        return 1;
+    self.zb_tr_fw = function_578d50d999d25ed0( self.zb_tr_goal - self.origin );
+    foreach ( z in function_e93520ec766414ac( self.origin, 220 ) )
+        if ( isalive( z ) && function_429a27ff306f2454( function_578d50d999d25ed0( z.origin - self.origin ), self.zb_tr_fw ) > 0.7 )
+            return 1;
+    return 0;
+}
+
+// sprint to open a gap; walk once there is one so the engine aim can shoot (zb_tr_near from horde())
+train_sprint()
+{
+    if ( self.zb_tr_spr == 0 && self.zb_tr_near < 260 )
+        self.zb_tr_spr = 1;
+    else if ( self.zb_tr_spr == 1 && self.zb_tr_near > 420 )
+        self.zb_tr_spr = 0;
+    // boxed in (3+ zombies within 120, or the bot is not moving): sprinting can't push through bodies and
+    // a sprinting bot does not shoot, so stop sprinting and let the engine aim shoot a gap
+    if ( self.zb_tr_stage > 0 || function_e93520ec766414ac( self.origin, 120 ).size >= 3 )
+        self.zb_tr_spr = 0;
+    self function_9dfcfc6e680af2db( "force_sprint", self.zb_tr_spr );
+}
+
 // protect players: hug a low-health host (downed host is the core revive's job)
 protect()
 {
@@ -213,7 +591,7 @@ protect()
     self.zb_busy = "protect";
     level.zb_status = "move protect host " + self.name;
     self.zb_mv_until = gettime() + 10000;
-    while ( gettime() < self.zb_mv_until && isalive( self ) && isalive( self.zb_mv_host ) && !any_downed() && self.zb_mv_host hp() < 0.6 && self.zb_busy === "protect" )
+    while ( gettime() < self.zb_mv_until && isalive( self ) && isalive( self.zb_mv_host ) && !any_downed() && self.zb_mv_host hp() < 0.6 && self.zb_busy === "protect" && function_e93520ec766414ac( self.origin, 180 ).size == 0 )
     {
         if ( distance( self.origin, self.zb_mv_host.origin ) > 150 )
             self function_75794c5ddff5c061( self.zb_mv_host.origin, 100, "critical" );
