@@ -1,5 +1,6 @@
 #using scripts\common\callbacks;
 #using script_8c8e132af264960;
+#using script_25a8fa2ac8997425;
 
 #namespace zm_bots_survive;
 
@@ -32,6 +33,13 @@ on_damaged( params )
     if ( isdefined( params.var_917e21c98d80255e ) && isplayer( params.var_917e21c98d80255e ) )
         return;
     self.zb_dmg_in = params.var_a87b62c261a8d114;
+    // ground zones (Z-Rex toxic gas SB script_d6d19e875fd7d86.gsc:326, frost aoe SB script_6b7b57fa7cab7915.gsc:277) hit with
+    // the zone centre as the damage point (params.var_3652debfa8ff37f2, SB script_4c9f3a24feabde1f.gsc:4021): zm_bots_move.gsc runs out
+    if ( isdefined( params.var_3652debfa8ff37f2 ) && ( params.var_f5a880abf0b199dc === "MOD_ELEMENTAL_TOXIC" || params.var_f5a880abf0b199dc === "MOD_ELEMENTAL_COLD" ) )
+    {
+        self.zb_gas_org = params.var_3652debfa8ff37f2;
+        self.zb_gas_t = gettime();
+    }
     // trigger_hurt = lava, gas, out of map (precedent script_6d5ed2f75337b699.gsc:564)
     if ( isdefined( params.var_917e21c98d80255e ) && ( params.var_917e21c98d80255e.classname ?? "" ) == "trigger_hurt" )
         params.var_a87b62c261a8d114 = int( params.var_a87b62c261a8d114 * ( level.zb_cfg_hazard_pct ?? 10 ) / 100.0 );
@@ -83,6 +91,28 @@ self_revive()
         self thread grace( ( level.zb_cfg_grace ?? 1000 ) * 3 );
 }
 
+// The game takes perks on revive (SB script_25a8fa2ac8997425.gsc:1416-1426). Up again: wait 2 s for its revive code to end,
+// then give back the missing ones with the call FuzMenu uses (menu_grant_perk, zm_mod_menu.gsc:8743). Snapshot while up.
+keep_perks()
+{
+    if ( istrue( self.zb_pk_down ) )
+    {
+        self.zb_pk_down = undefined;
+        self.zb_pk_back = gettime() + 2000;
+    }
+    if ( isdefined( self.zb_pk_back ) )
+    {
+        if ( gettime() < self.zb_pk_back )
+            return;
+        self.zb_pk_back = undefined;
+        if ( ( level.zb_cfg_keep_perks ?? 1 ) == 1 && isdefined( self.zb_pk_keep ) )
+            foreach ( p in self.zb_pk_keep )
+                if ( !self namespace_377106c4017f7cda::function_e183e1e4f906ec3b( p ) )
+                    self namespace_377106c4017f7cda::function_a969ec70f9242aa4( p, 0 );
+    }
+    self.zb_pk_keep = self namespace_377106c4017f7cda::function_dd0c371138c3ae0d();
+}
+
 think()
 {
     self endon( #"disconnect" );
@@ -90,11 +120,20 @@ think()
     {
         wait 1;
         if ( isalive( self ) && istrue( self.var_d0697a2251283e17 ) )
+        {
             self_revive();
+            self.zb_pk_down = 1;
+        }
         else
             self.zb_down_t = undefined;
+        if ( !isalive( self ) ) // bled out: a respawn starts with no perks, as for players
+        {
+            self.zb_pk_keep = undefined;
+            self.zb_pk_down = undefined;
+        }
         if ( !isalive( self ) || istrue( self.var_d0697a2251283e17 ) )
             continue;
+        keep_perks();
         if ( ( level.zb_cfg_max_health ?? 500 ) > 0 )
         {
             self.zb_hp_want = level.zb_cfg_max_health ?? 500;

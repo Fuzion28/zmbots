@@ -34,6 +34,12 @@ think()
         wait 0.25;
         if ( !isalive( self ) || istrue( self.var_d0697a2251283e17 ) )
             continue;
+        if ( !isdefined( self.zb_busy ) && gas() )
+        {
+            stand();
+            stuck_reset();
+            continue;
+        }
         self.zb_mv_host = [[ level.zb_host ]]();
         if ( isdefined( self.zb_mv_host ) && escape() )
         {
@@ -137,7 +143,9 @@ escape()
     self function_9dfcfc6e680af2db( "force_sprint", 1 );
     while ( gettime() < self.zb_mv_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && self.zb_busy === "escape" )
     {
-        if ( gettime() >= self.zb_mv_pick || ( isdefined( self.zb_mv_goal ) && distance( self.origin, self.zb_mv_goal ) < 48 ) )
+        if ( gas() )
+            self.zb_mv_pick = 0;
+        else if ( gettime() >= self.zb_mv_pick || ( isdefined( self.zb_mv_goal ) && distance( self.origin, self.zb_mv_goal ) < 48 ) )
             if ( flee_pick() )
                 self.zb_mv_pick = gettime() + 1000;
         stand();
@@ -156,6 +164,42 @@ escape()
     self.zb_mv_goal = undefined;
     self.zb_mv_wgoal = undefined;
     return 1;
+}
+
+// Ground zone (Z-Rex toxic gas, frost aoe): zm_bots_survive.gsc keeps the zone centre from the damage point. Hit by one
+// within 1.2 s: sprint to a navmesh point 400 past the centre on the bot's side (the zone grows from it). 1 while doing so.
+// Called from think() and the escape / retreat / train loops, which otherwise keep their own goal.
+gas()
+{
+    if ( !isdefined( self.zb_gas_org ) || gettime() - ( self.zb_gas_t ?? 0 ) > 1200 )
+    {
+        if ( isdefined( self.zb_gas_goal ) )
+        {
+            self.zb_gas_goal = undefined;
+            self function_9dfcfc6e680af2db( "force_sprint", 0 );
+        }
+        return 0;
+    }
+    if ( !isdefined( self.zb_gas_goal ) || gettime() >= ( self.zb_gas_pick ?? 0 ) )
+    {
+        self.zb_gas_v = ( self.origin[ 0 ] - self.zb_gas_org[ 0 ], self.origin[ 1 ] - self.zb_gas_org[ 1 ], 0 );
+        if ( length( self.zb_gas_v ) < 16 ) // on the centre: any way out
+            self.zb_gas_v = function_44e25da2d51a2988( ( 0, function_de284a0228a3400e( 360 ), 0 ) );
+        self.zb_gas_goal = function_df9f501a2a0cbf4( self.zb_gas_org + function_578d50d999d25ed0( self.zb_gas_v ) * 400 );
+        if ( !isdefined( self.zb_gas_goal ) )
+            return 0;
+        self function_75794c5ddff5c061( self.zb_gas_goal, 48, "critical" ); // botsetscriptgoal
+        self function_9dfcfc6e680af2db( "force_sprint", 1 );
+        self.zb_gas_pick = gettime() + 1000;
+        level.zb_status = "move gas " + self.name;
+    }
+    return 1;
+}
+
+// 1 if p is in a ground zone that hit the bot in the last 6 s
+in_gas( p )
+{
+    return isdefined( self.zb_gas_org ) && gettime() - ( self.zb_gas_t ?? 0 ) < 6000 && distance( p, self.zb_gas_org ) < 380;
 }
 
 // also called from the escape and train loops: they run for up to 90 s without coming back to think()
@@ -202,7 +246,9 @@ retreat()
     while ( gettime() < self.zb_mv_until && isalive( self ) && !istrue( self.var_d0697a2251283e17 ) && !helping() && self.zb_busy === self.zb_mv_own )
     {
         // re-pick on a timer or at the spot (the original also re-picks when a zombie is ahead; no verified dot product here)
-        if ( gettime() >= self.zb_mv_pick || ( isdefined( self.zb_mv_goal ) && distance( self.origin, self.zb_mv_goal ) < 48 ) )
+        if ( gas() )
+            self.zb_mv_pick = 0;
+        else if ( gettime() >= self.zb_mv_pick || ( isdefined( self.zb_mv_goal ) && distance( self.origin, self.zb_mv_goal ) < 48 ) )
             if ( flee_pick() )
                 self.zb_mv_pick = gettime() + ( self.zb_mv_kind == "health" ? 1500 : 800 );
         wait 0.15;
@@ -289,7 +335,9 @@ train()
             self.zb_tr_why = "no zombie";
             break;
         }
-        if ( gettime() >= self.zb_tr_pick || !isdefined( self.zb_tr_goal ) || distance( self.origin, self.zb_tr_goal ) < 90 || ( gettime() >= self.zb_tr_pick - 400 && ahead_blocked() ) || ( self.zb_tr_near < 130 && gettime() >= self.zb_tr_pick - 350 ) )
+        if ( gas() )
+            self.zb_tr_goal = undefined; // a fresh orbit pick (away from the zone) once out
+        else if ( gettime() >= self.zb_tr_pick || !isdefined( self.zb_tr_goal ) || distance( self.origin, self.zb_tr_goal ) < 90 || ( gettime() >= self.zb_tr_pick - 400 && ahead_blocked() ) || ( self.zb_tr_near < 130 && gettime() >= self.zb_tr_pick - 350 ) )
             orbit_pick();
         if ( gettime() - self.zb_tr_progt >= 1000 )
         {
@@ -425,7 +473,7 @@ orbit_try( r, minscore )
                 self.zb_tr_s = self.zb_tr_s - 1;
         if ( self.zb_tr_s <= self.zb_tr_bests )
             continue;
-        self.zb_tr_s = self.zb_tr_s - 0.9 * wall_n( p ) - 1.5 * dead_end( p );
+        self.zb_tr_s = self.zb_tr_s - 0.9 * wall_n( p ) - 1.5 * dead_end( p ) - 4 * in_gas( p );
         if ( self.zb_tr_s <= self.zb_tr_bests )
             continue;
         self.zb_tr_path = self function_b52ae56993e9cc76( self.origin, p );
@@ -488,7 +536,7 @@ train_unstick()
         {
             if ( !isdefined( p ) || distance( p, self.origin ) < 100 )
                 continue;
-            self.zb_tr_s = 0 - wall_n( p ) - dead_end( p ) - 2 * function_e93520ec766414ac( p, 160 ).size + 2 * function_429a27ff306f2454( function_578d50d999d25ed0( ( p[ 0 ] - self.origin[ 0 ], p[ 1 ] - self.origin[ 1 ], 0 ) ), self.zb_tr_open );
+            self.zb_tr_s = 0 - wall_n( p ) - dead_end( p ) - 4 * in_gas( p ) - 2 * function_e93520ec766414ac( p, 160 ).size + 2 * function_429a27ff306f2454( function_578d50d999d25ed0( ( p[ 0 ] - self.origin[ 0 ], p[ 1 ] - self.origin[ 1 ], 0 ) ), self.zb_tr_open );
             if ( self.zb_tr_s <= self.zb_tr_bests )
                 continue;
             self.zb_tr_path = self function_b52ae56993e9cc76( self.origin, p ); // unreachable points kept the bot in place

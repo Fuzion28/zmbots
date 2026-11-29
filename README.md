@@ -4,7 +4,7 @@ AI teammates for BO7 Zombies on Kronos. Up to 7 bots join your squad: they fight
 
 This is a BO7 port of **Call of Duty Black Ops 2 Zombies Plutonium Bots V4.0** by supergamer9787, based on the original *ZM Bots* by RlKk01.
 
-**Version 0.5.0, test version.** Some features are not tested in game yet (see "Not tested yet" below). Please report anything that breaks.
+**Version 0.5.1, test version.** Some features are not tested in game yet (see "Not tested yet" below). Please report anything that breaks.
 
 ## Install
 
@@ -31,7 +31,8 @@ To remove the mod, delete the `kronos\mods\zmbots\` folder.
 - A hit that leaves a bot under 35% health gives it 1 s without damage to run. They heal 1.5x faster.
 - A downed bot gets up by itself after 10 s, once per round.
 - They spawn with a level 3 vest, full armor and plates, and a plain VST. Armor takes 80% of each hit.
-- They put armor plates back in when they have plates and took no armor damage for 2 s.
+- They put an armor plate in every second until the armor is full, even while taking hits, and never run out of plates.
+- Perks the game takes away when a bot is revived come back 2 s later. A bot that bleeds out respawns with no perks, as players do.
 - If you play a story character (Weaver, Maya, Grey or Carver, or one of the four other story characters), each bot wears another member of that crew. Otherwise bots keep a random operator. Console: `set zb_cmd skin` dresses every bot in your operator and skin.
 - Each bot gets a name from the original list and a personality: slayer, medic, gambler, engineer or allrounder.
   - Medic buys Quick Revive first.
@@ -59,6 +60,7 @@ With no gun bought yet, a bot keeps 1500 points after a door. They only buy when
 - They stay standing (the game's bot AI used to crouch them in the horde).
 - They back off when their health is low and zombies are close.
 - They keep their distance from zombies.
+- Hit by a ground zone (Z-Rex toxic gas, frost zones), they sprint out of it and avoid it for a few seconds.
 - They only revive when fewer than 3 zombies are around the downed player, and stop buying or grabbing a power-up when zombies get close.
 - They close in around you when your health is low.
 - The last bot standing kites the zombies and only revives when it is safe.
@@ -110,6 +112,8 @@ The health, damage, retreat, training, revive and debug settings can also be set
 | `zb_hit_cap` | 15 | One hit takes at most N% of the bot's max health (0 = off) |
 | `zb_hazard_pct` | 10 | Bots take N% of lava, gas and other hazard damage |
 | `zb_armor_absorb` | 80 | Armor takes N% of each hit (0 = game default: 45/58/65% by vest level) |
+| `zb_armor_refill` | 1 | 1 = a plate every second even under hits, plates never run out; 0 = only with plates and after 2 s without armor damage |
+| `zb_keep_perks` | 1 | 1 = bots get back the perks they lose when revived (0 = game default) |
 | `zb_spawn_vest` | 3 | Vest level (1-3) bots spawn with, full armor and plates (0 = off) |
 | `zb_spawn_vst` | 1 | 1 = bots spawn with a plain VST (0 = off) |
 | `zb_fast_regen` | 1 | 1 = bots heal 1.5x faster and start healing sooner |
@@ -132,6 +136,7 @@ The health, damage, retreat, training, revive and debug settings can also be set
 - The 2-bot revive limit and guarding.
 - Wander further.
 - Buying guns, Pack-a-Punch and the box.
+- New in 0.5.1: armor refill, keeping perks after a revive and running out of ground zones. They compile, but none is checked in game yet.
 - New in 0.5.0: training is tested and works better, but bots still get caught in the horde sometimes. The spawn VST and vest are tested. Not checked one by one in game: the damage cut, hit cap, hazard damage, armor absorb, faster regen, grace, self revive, revive safety, follow spots and the console settings.
 - New in 0.4.0: bots switch to a wonder weapon they got from the box (they used to keep it holstered), and the story crew for the four other story characters (the Weaver crew is tested).
 - New in 0.3.9: fewer path requests while a player is down (suspected FPS drop), two `add` commands no longer take over the same bot, a perk is no longer bought twice, the box is freed when its bot is kicked, and bots skip the box while holding their Pack-a-Punch gun.

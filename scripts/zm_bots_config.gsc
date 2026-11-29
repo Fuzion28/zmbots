@@ -33,6 +33,8 @@ autoexec init()
     level.zb_cfg_hit_cap = getdvarint( @"zb_hit_cap", 15 );              // not in the original: one zombie hit takes at most N% of the bot's max health (0 = off)
     level.zb_cfg_hazard_pct = getdvarint( @"zb_hazard_pct", 10 );        // not in the original: bots take N% of lava / gas / trigger_hurt damage
     level.zb_cfg_armor_absorb = getdvarint( @"zb_armor_absorb", 80 );     // not in the original: armor takes N% of each hit (game: 45/58/65 by vest tier; 0 = game default)
+    level.zb_cfg_armor_refill = getdvarint( @"zb_armor_refill", 1 );     // not in the original: 1 = bots put a plate in every second, even under hits, and never run out of plates
+    level.zb_cfg_keep_perks = getdvarint( @"zb_keep_perks", 1 );         // not in the original: 1 = bots get back the perks the game takes when they are revived
     level.zb_cfg_spawn_vest = getdvarint( @"zb_spawn_vest", 3 );         // not in the original: bots spawn with this vest level (1-3), full armor and plates (0 = off)
     level.zb_cfg_spawn_vst = getdvarint( @"zb_spawn_vst", 1 );           // not in the original: 1 = bots spawn with a plain VST (0 = off)
     level.zb_cfg_fast_regen = getdvarint( @"zb_fast_regen", 1 );         // not in the original: 1 = bots heal 1.5x faster and start healing sooner
@@ -90,6 +92,8 @@ live()
         level.zb_cfg_hit_cap = getdvarint( @"zb_hit_cap", level.zb_cfg_hit_cap );
         level.zb_cfg_hazard_pct = getdvarint( @"zb_hazard_pct", level.zb_cfg_hazard_pct );
         level.zb_cfg_armor_absorb = getdvarint( @"zb_armor_absorb", level.zb_cfg_armor_absorb );
+        level.zb_cfg_armor_refill = getdvarint( @"zb_armor_refill", level.zb_cfg_armor_refill );
+        level.zb_cfg_keep_perks = getdvarint( @"zb_keep_perks", level.zb_cfg_keep_perks );
         level.zb_cfg_fast_regen = getdvarint( @"zb_fast_regen", level.zb_cfg_fast_regen );
         level.zb_cfg_train = getdvarint( @"zb_train", level.zb_cfg_train );
         level.zb_cfg_train_round = getdvarint( @"zb_train_round", level.zb_cfg_train_round );

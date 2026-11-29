@@ -39,12 +39,14 @@ think()
         self.zb_ar_last = self.zb_ar_now;
         if ( ( self.var_208247d6c5edea95 ?? 0 ) <= 0 || self.zb_ar_now >= self.var_208247d6c5edea95 )
             continue;
-        if ( gettime() - ( self.zb_ar_hit ?? 0 ) < 2000 )
+        // testers: the 2 s without an armor hit almost never came in the horde, so bots ran with empty armor
+        if ( ( level.zb_cfg_armor_refill ?? 1 ) != 1 && gettime() - ( self.zb_ar_hit ?? 0 ) < 2000 )
             continue;
-        if ( self armor::function_22290101992e4874() <= 0 )
+        if ( ( level.zb_cfg_armor_refill ?? 1 ) != 1 && self armor::function_22290101992e4874() <= 0 )
             continue;
-        self armor::function_6a2b9bcb602048f( self.zb_ar_now + max( 1, self armor::function_cb22658f54166b6b() ) );
-        self armor::function_164c824617d7e8d7( -1 );
+        self armor::function_6a2b9bcb602048f( min( self.var_208247d6c5edea95, self.zb_ar_now + max( 1, self armor::function_cb22658f54166b6b() ) ) );
+        if ( self armor::function_22290101992e4874() > 0 ) // refill mode with an empty stash: the plate comes from nowhere
+            self armor::function_164c824617d7e8d7( -1 );
         self.zb_ar_last = self.var_f0c9e2c7c2b57263 ?? 0;
     }
 }
